@@ -208,9 +208,9 @@ Formate: `golden/vectors/README.md` (Trace-Format v1). Nicht bitgenau: VGA-Pipel
 
 Stand 2026-12-15, Python 3.14, `golden/.venv`:
 
-- `python -m pytest -q`: **221 passed**
+- `python -m pytest -q`: **226 passed** (inkl. Spielfenster-Test, headless)
 - `ruff check .` und `ruff format --check .`: sauber
-- `mypy --strict src`: keine Fehler (19 Quelldateien)
+- `mypy --strict src`: keine Fehler (20 Quelldateien)
 - `python -m achtung export`: Vektoren neu erzeugt; der Replay-Test spielt alle drei Szenarien bytegenau nach
 
 Vorgeschlagener Git-Tag: **`golden-v1`** auf dem Commit mit diesem Stand (nicht automatisch gesetzt).

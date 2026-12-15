@@ -4,7 +4,7 @@ Hardware-nahes Python-Modell des Spiels, Referenz für die spätere Verilog-Impl
 
 ```bash
 cd golden
-pip install -e ".[dev,render]"   # Python >= 3.11, render = Pillow für PNGs
+pip install -e ".[dev,render,viewer]"   # Python >= 3.11, render = Pillow, viewer = pygame-ce
 python -m pytest -q
 ruff check . && ruff format --check .
 mypy --strict src
@@ -14,6 +14,7 @@ python -m achtung params                     # Parametersatz
 python -m achtung budget                     # SRAM-Fahrplan und Flip-Flop-Bilanz
 python -m achtung run --players 4 --frames 600 --seed 0x1234 \
        --inputs random --trace out/trace.jsonl --png-every 60
+python -m achtung play --players 2           # Spielfenster: P1 A/D, P2 Pfeile, P3 J/L, P4 Num4/6; P Pause, R Neustart, Esc Ende
 python -m achtung export                     # Testvektoren nach vectors/
 python tools/gen_lut.py                      # Sinus-LUT neu erzeugen (lut_data.py, out/sincos.hex)
 python experiments/sweep.py                  # Spielbarkeits-Sweep -> out/sweep.csv (ca. 2 min)
@@ -41,5 +42,6 @@ python experiments/summarize.py              # Tabellen für docs/playability.md
 | `game.py` | Spielsteuerung, Kollision, Rundenautomat |
 | `vga.py` | VGA-Timing |
 | `render.py` | Bilder (nur Modell) |
+| `play.py` | Spielfenster mit Tastatur (nur Modell, pygame-ce) |
 | `budget.py` | Zeit- und Flächenbilanz (nur Analyse) |
 | `stimulus.py`, `trace.py`, `export.py` | Testbench-Daten |

@@ -93,6 +93,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_run.add_argument("--stimulus-out", type=Path, default=None, help="save the used stimulus")
 
+    p_play = sub.add_parser("play", help="play in a pygame window (extra 'viewer')")
+    p_play.add_argument("--players", type=int, default=2, help="number of players (1..4)")
+    p_play.add_argument(
+        "--seed", type=_int_auto, default=params.LFSR_DEFAULT_SEED, help="LFSR seed (non-zero)"
+    )
+    p_play.add_argument("--scale", type=int, default=2, help="window zoom 1..4 (2 = 1280x960)")
+
     p_export = sub.add_parser("export", help="write test vectors for the RTL")
     p_export.add_argument(
         "--out", type=Path, default=GOLDEN_DIR.joinpath("vectors"), help="output folder"
@@ -180,5 +187,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_run(args)
     if args.command == "export":
         return _cmd_export(args)
+    if args.command == "play":
+        from achtung.play import run
+
+        try:
+            run(n_players=args.players, seed=args.seed, scale=args.scale)
+        except ModuleNotFoundError:
+            print('pygame missing: pip install -e ".[viewer]"')
+            return 2
+        return 0
     parser.print_help()
     return 0
