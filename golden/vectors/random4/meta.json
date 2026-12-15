@@ -1,0 +1,11 @@
+{
+  "name": "random4",
+  "description": "4 players with random buttons held for several frames",
+  "players": 4,
+  "frames": 600,
+  "seed": 49374,
+  "stimulus": "stimulus.hex",
+  "trace": "trace.jsonl",
+  "png_every": 60,
+  "trace_format_version": 1
+}

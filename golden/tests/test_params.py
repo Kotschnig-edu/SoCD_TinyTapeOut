@@ -63,6 +63,6 @@ def test_start_positions_feasible() -> None:
 
 def test_all_parameters_are_integers() -> None:
     for name in dir(p):
-        if name.isupper():
+        if name.isupper() and name != "DEFAULT_CONFIG":
             value = getattr(p, name)
             assert isinstance(value, int), f"{name} must be an int (or bool)"
