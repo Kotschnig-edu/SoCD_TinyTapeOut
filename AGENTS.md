@@ -91,7 +91,21 @@ Abhängigkeiten: Kern (`src/achtung` ohne `render.py`) nutzt **nur die Standardb
 - `docs/decisions.md` aktualisiert, `# UNVERIFIED:`-Stellen aufgelistet
 - Keine Änderung außerhalb des Schritt-Umfangs
 
-## 8. Nicht tun
+## 8. Finale Parameter (golden-v1)
+
+Verbindlich ist `docs/golden_model_spec.md` (Parameter, Register, Automaten, Pseudocode, offene Hardware-Fragen), Quelle der Zahlen bleibt `golden/src/achtung/params.py`. Die wichtigsten Werte:
+
+| Thema | Wert |
+|---|---|
+| Position | `FRAC_BITS=6`: `x_fp` 14 Bit, `y_fp` 13 Bit |
+| Richtung | `ANGLE_BITS=6` (64 Richtungen), `TURN_STEP=1`, Viertelwellen-ROM 17 × 8 Bit, Amplitude 127 |
+| Tempo | `SPEED_Q=32` = 0,5 Zellen/Frame = 120 px/s |
+| Spur | `CONNECTIVITY=4`, Löcher alle 64..127 Zellen, 3 Zellen lang, im Loch keine Kollision |
+| Runde | `CLEAR_FRAMES=3`, `ROUND_OVER_FRAMES=64` |
+| Fläche | 42 FF pro Spieler, ca. 256 FF gesamt bei 4 Spielern (40 % von 2 Tiles) |
+| Testvektoren | `golden/vectors/`, Format in `golden/vectors/README.md` |
+
+## 9. Nicht tun
 
 - Gleitkomma, Zufallsmodule oder Zeitfunktionen im Kern
 - `lut_data.py` von Hand ändern (immer `tools/gen_lut.py` neu laufen lassen)
