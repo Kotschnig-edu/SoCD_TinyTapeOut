@@ -1,0 +1,603 @@
+From 05e3975325f5de62af209f5ca3bd7c7855bf9529 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 21:14:04 +0100
+Subject: [PATCH] Add golden model skeleton and central parameters (step 0)
+
+- golden/ package layout with pyproject (extras dev/render/viewer)
+- params.py: all constants with units, derived widths via integer
+  arithmetic, import-time consistency asserts (field fits SRAM, SCK limit)
+- CLI skeleton: --version, --help, params subcommand
+- tests for parameter consistency, import and CLI
+- docs/decisions.md with initial values and rationale
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_016mwfjgqWV3Az3u1pjy7eQF
+---
+ .gitignore                     |  14 +++
+ docs/decisions.md              |  23 +++++
+ golden/README.md               |  21 +++++
+ golden/experiments/.gitkeep    |   0
+ golden/out/.gitkeep            |   0
+ golden/pyproject.toml          |  40 +++++++++
+ golden/src/achtung/__init__.py |   5 ++
+ golden/src/achtung/__main__.py |   7 ++
+ golden/src/achtung/cli.py      |  72 +++++++++++++++
+ golden/src/achtung/params.py   | 159 +++++++++++++++++++++++++++++++++
+ golden/src/achtung/py.typed    |   0
+ golden/tests/test_cli.py       |  47 ++++++++++
+ golden/tests/test_import.py    |  14 +++
+ golden/tests/test_params.py    |  68 ++++++++++++++
+ golden/tools/.gitkeep          |   0
+ golden/vectors/.gitkeep        |   0
+ 16 files changed, 470 insertions(+)
+ create mode 100644 .gitignore
+ create mode 100644 docs/decisions.md
+ create mode 100644 golden/README.md
+ create mode 100644 golden/experiments/.gitkeep
+ create mode 100644 golden/out/.gitkeep
+ create mode 100644 golden/pyproject.toml
+ create mode 100644 golden/src/achtung/__init__.py
+ create mode 100644 golden/src/achtung/__main__.py
+ create mode 100644 golden/src/achtung/cli.py
+ create mode 100644 golden/src/achtung/params.py
+ create mode 100644 golden/src/achtung/py.typed
+ create mode 100644 golden/tests/test_cli.py
+ create mode 100644 golden/tests/test_import.py
+ create mode 100644 golden/tests/test_params.py
+ create mode 100644 golden/tools/.gitkeep
+ create mode 100644 golden/vectors/.gitkeep
+
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..2ef0417
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,14 @@
++# Python
++__pycache__/
++*.py[cod]
++*.egg-info/
++.pytest_cache/
++.mypy_cache/
++.ruff_cache/
++.venv/
++build/
++dist/
++
++# Golden model output
++golden/out/*
++!golden/out/.gitkeep
+diff --git a/docs/decisions.md b/docs/decisions.md
+new file mode 100644
+index 0000000..fb1e0cb
+--- /dev/null
++++ b/docs/decisions.md
+@@ -0,0 +1,23 @@
++# Entscheidungslog
++
++Jede Parameter-, Schnittstellen- oder Regeländerung am Golden Model wird hier mit Begründung eingetragen. Status: **fest** (Randbedingung aus `AGENTS.md`), **vorläufig** (Startwert, tunable), **Vorschlag** (wartet auf Rücksprache), **verworfen**.
++
++| Datum | Entscheidung | Begründung | Status |
++|---|---|---|---|
++| 2026-12-10 | Spielfeld `FIELD_W=160`, `FIELD_H=120`, `CELL_PX=4` | Füllt 640x480 exakt, 4x4-Pixel-Zellen; Vorgabe aus `AGENTS.md` Abschnitt 1 | fest |
++| 2026-12-10 | `CELL_BITS=4`, 2 Zellen pro Byte, Feld = 9600 Byte | Vorgabe Zellwerte 0, 1..4, 0xF; passt mit großem Abstand in 64 KB SRAM | fest |
++| 2026-12-10 | `CLK_HZ=25_175_000` | VGA-Pixeltakt 640x480 @ 60 Hz, ein Takt für alles | fest |
++| 2026-12-10 | `SCK_DIV=4` (SCK = 6,29 MHz), muss Zweierpotenz sein | Ein Nibble pro 4-Pixel-Zelle im Quad-Modus; Zweierpotenz spart Teilerlogik; unter 20 MHz SRAM-Grenze | fest |
++| 2026-12-10 | `SRAM_BYTES=65536`, `SRAM_MAX_SCK_HZ=20_000_000` | Datenblatt-Eckdaten 23LC512 (geprüft laut `AGENTS.md`) | fest |
++| 2026-12-10 | `MAX_PLAYERS=4` | Ausbauziel; Zellwerte 1..4 reichen genau | fest |
++| 2026-12-10 | `FRAC_BITS=4` | 16 Unterschritte pro Zelle genügen für glatte Bahnen bei Geschwindigkeit 0,5 Zellen/Frame, x-Register dann 8+4 = 12 Bit | vorläufig |
++| 2026-12-10 | `ANGLE_BITS=6` (64 Richtungen) | Mitte zwischen 32 und 128, Vergleich in Schritt 9 | vorläufig |
++| 2026-12-10 | `SPEED_Q=8` (0,5 Zellen/Frame = 30 Zellen/s = 120 px/s) | Feldbreite in ca. 5 s, ähnlich dem Original; unter 1 Zelle/Frame, damit pro Frame höchstens eine neue Zelle je Achse betreten wird (per `assert` erzwungen) | vorläufig |
++| 2026-12-10 | `TURN_STEP=1` | 64 Frames (ca. 1 s) für einen Vollkreis; Kreisradius ca. 64 · 0,5 / 2π ≈ 5 Zellen | vorläufig |
++| 2026-12-10 | `HOLE_INTERVAL_MIN=64`, `HOLE_INTERVAL_MASK=63` | Loch alle 64..127 betretenen Zellen, also ca. alle 2..4 s; Maske 2^k−1, damit nur LFSR-Bits verundet werden | vorläufig |
++| 2026-12-10 | `HOLE_LEN=3` Zellen | Breit genug, dass ein Kopf (1 Zelle) sicher durchpasst, aber selten genug, um Spuren nicht aufzulösen | vorläufig |
++| 2026-12-10 | `HOLE_COLLIDES=False` | Wie im Original: im Loch ist der Spieler „unsichtbar“ und kollidiert nicht | vorläufig |
++| 2026-12-10 | `CONNECTIVITY=8` | Einfachste Logik (eine Zelle pro Schritt); 4er-Variante wird in Schritt 5/9 gegen Durchrutschen gemessen | vorläufig |
++| 2026-12-10 | `MARGIN=16`, `MIN_START_DIST=24` Zellen | Ca. 0,5 s Reaktionszeit bis zur Wand bzw. zum nächsten Spieler; Startbereich 128x88 Zellen bietet Platz für 4 Spieler | vorläufig |
++| 2026-12-10 | Abgeleitete Größen per Integer-Arithmetik in `params.py`, Konsistenz per `assert` beim Import | Fehlerhafte Parameterkombinationen fallen sofort auf, nicht erst in der Simulation | fest |
++| 2026-12-10 | CLI-Unterbefehl `params` (Ausgabe des Parametersatzes) | Kleiner Zusatz zu `--version`/`--help`, erleichtert Reviews und Fehlersuche | vorläufig |
+diff --git a/golden/README.md b/golden/README.md
+new file mode 100644
+index 0000000..34b3431
+--- /dev/null
++++ b/golden/README.md
+@@ -0,0 +1,21 @@
++# Golden Model „Achtung, die Kurve!“
++
++Hardware-nahes Python-Modell des Spiels, Referenz für die spätere Verilog-Implementierung (cocotb). Regeln und Randbedingungen stehen in `../AGENTS.md`, Entscheidungen in `../docs/decisions.md`.
++
++```bash
++cd golden
++pip install -e ".[dev]"          # Python >= 3.11
++python -m pytest -q
++ruff check . && ruff format --check .
++mypy --strict src
++python -m achtung --help
++```
++
++| Ordner | Inhalt |
++|---|---|
++| `src/achtung/` | Modellkern, nur Standardbibliothek, nur Ganzzahlen |
++| `tests/` | pytest-Tests |
++| `tools/` | Generatoren (einziger Ort mit Gleitkomma) |
++| `experiments/` | Spielbarkeits-Experimente |
++| `vectors/` | exportierte Testvektoren für RTL |
++| `out/` | lokale Ergebnisse, nicht versioniert |
+diff --git a/golden/experiments/.gitkeep b/golden/experiments/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/golden/out/.gitkeep b/golden/out/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/golden/pyproject.toml b/golden/pyproject.toml
+new file mode 100644
+index 0000000..0b94b22
+--- /dev/null
++++ b/golden/pyproject.toml
+@@ -0,0 +1,40 @@
++[build-system]
++requires = ["setuptools>=68"]
++build-backend = "setuptools.build_meta"
++
++[project]
++name = "achtung"
++dynamic = ["version"]
++description = "Hardware-near golden model of 'Achtung, die Kurve!' for a Tiny Tapeout ASIC"
++readme = "README.md"
++requires-python = ">=3.11"
++dependencies = []
++
++[project.optional-dependencies]
++dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10"]
++render = ["Pillow>=10"]
++viewer = ["pygame>=2.5"]
++
++[project.scripts]
++achtung = "achtung.cli:main"
++
++[tool.setuptools.dynamic]
++version = { attr = "achtung.__version__" }
++
++[tool.setuptools.packages.find]
++where = ["src"]
++
++[tool.pytest.ini_options]
++testpaths = ["tests"]
++addopts = "-ra"
++
++[tool.ruff]
++line-length = 100
++target-version = "py311"
++
++[tool.ruff.lint]
++select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
++
++[tool.mypy]
++python_version = "3.11"
++strict = true
+diff --git a/golden/src/achtung/__init__.py b/golden/src/achtung/__init__.py
+new file mode 100644
+index 0000000..af4f6e1
+--- /dev/null
++++ b/golden/src/achtung/__init__.py
+@@ -0,0 +1,5 @@
++"""Hardware-near golden model of 'Achtung, die Kurve!' for a Tiny Tapeout ASIC."""
++
++__version__ = "0.1.0"
++
++__all__ = ["__version__"]
+diff --git a/golden/src/achtung/__main__.py b/golden/src/achtung/__main__.py
+new file mode 100644
+index 0000000..6719aa4
+--- /dev/null
++++ b/golden/src/achtung/__main__.py
+@@ -0,0 +1,7 @@
++"""Entry point for ``python -m achtung``."""
++
++import sys
++
++from achtung.cli import main
++
++sys.exit(main())
+diff --git a/golden/src/achtung/cli.py b/golden/src/achtung/cli.py
+new file mode 100644
+index 0000000..dc52be7
+--- /dev/null
++++ b/golden/src/achtung/cli.py
+@@ -0,0 +1,72 @@
++"""Command line interface of the golden model.
++
++Step 0 only provides the skeleton (``--version``, ``--help``) and a ``params``
++subcommand that prints the central parameter set. Further subcommands
++(``run``, ``budget``, ``export``, ...) are added in later steps.
++"""
++
++import argparse
++from collections.abc import Sequence
++
++from achtung import __version__, params
++
++# Names printed by the ``params`` subcommand, in display order.
++_PARAM_NAMES: tuple[str, ...] = (
++    "FIELD_W",
++    "FIELD_H",
++    "CELL_PX",
++    "CELL_BITS",
++    "FRAC_BITS",
++    "ANGLE_BITS",
++    "MAX_PLAYERS",
++    "CLK_HZ",
++    "SCK_DIV",
++    "SCK_HZ",
++    "SRAM_BYTES",
++    "SPEED_Q",
++    "TURN_STEP",
++    "HOLE_INTERVAL_MIN",
++    "HOLE_INTERVAL_MASK",
++    "HOLE_LEN",
++    "HOLE_COLLIDES",
++    "CONNECTIVITY",
++    "MARGIN",
++    "MIN_START_DIST",
++    "X_INT_BITS",
++    "Y_INT_BITS",
++    "ANGLE_STEPS",
++    "FIELD_CELLS",
++    "FIELD_BYTES",
++    "LINE_BYTES",
++    "SRAM_ADDR_BITS",
++)
++
++
++def build_parser() -> argparse.ArgumentParser:
++    """Create the top-level argument parser."""
++    parser = argparse.ArgumentParser(
++        prog="achtung",
++        description="Golden model of 'Achtung, die Kurve!' for Tiny Tapeout.",
++    )
++    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
++    sub = parser.add_subparsers(dest="command", metavar="COMMAND")
++    sub.add_parser("params", help="print the central parameter set")
++    return parser
++
++
++def format_params() -> str:
++    """Return the parameter set as aligned ``NAME = value`` lines."""
++    width = max(len(name) for name in _PARAM_NAMES)
++    lines = [f"{name.ljust(width)} = {getattr(params, name)!r}" for name in _PARAM_NAMES]
++    return "\n".join(lines)
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    """Run the CLI and return a process exit code."""
++    parser = build_parser()
++    args = parser.parse_args(argv)
++    if args.command == "params":
++        print(format_params())
++        return 0
++    parser.print_help()
++    return 0
+diff --git a/golden/src/achtung/params.py b/golden/src/achtung/params.py
+new file mode 100644
+index 0000000..efa12d5
+--- /dev/null
++++ b/golden/src/achtung/params.py
+@@ -0,0 +1,159 @@
++"""Central parameter set of the golden model: the single source of truth.
++
++Every constant carries its unit and a short rationale. Values marked
++``tunable`` are starting points that will be explored in step 9 (playability
++experiments) and may change; each change must be logged in ``docs/decisions.md``.
++
++Only integer arithmetic is used here (no floats, no true division), so that
++every value maps directly onto a Verilog ``localparam``.
++"""
++
++from typing import Final
++
++# ---------------------------------------------------------------------------
++# Playfield and video geometry
++# ---------------------------------------------------------------------------
++
++FIELD_W: Final = 160
++"""Playfield width in cells. 160 * CELL_PX = 640 visible pixels."""
++
++FIELD_H: Final = 120
++"""Playfield height in cells. 120 * CELL_PX = 480 visible lines."""
++
++CELL_PX: Final = 4
++"""Edge length of one cell in VGA pixels (cells are CELL_PX x CELL_PX)."""
++
++CELL_BITS: Final = 4
++"""Bits per cell in SRAM: 0 empty, 1..4 player id, 0xF reserved."""
++
++VGA_H_ACTIVE: Final = 640
++"""Visible pixels per line for 640x480 @ 60 Hz (pixels)."""
++
++VGA_V_ACTIVE: Final = 480
++"""Visible lines per frame for 640x480 @ 60 Hz (lines)."""
++
++# ---------------------------------------------------------------------------
++# Number formats
++# ---------------------------------------------------------------------------
++
++FRAC_BITS: Final = 4
++"""Fractional bits of the player position (fixed point, 1 cell = 2**FRAC_BITS). tunable"""
++
++ANGLE_BITS: Final = 6
++"""Width of the heading register; 2**ANGLE_BITS directions on the full circle. tunable"""
++
++# ---------------------------------------------------------------------------
++# Players
++# ---------------------------------------------------------------------------
++
++MAX_PLAYERS: Final = 4
++"""Maximum number of players supported by the model (minimum target on chip: 2)."""
++
++# ---------------------------------------------------------------------------
++# Clocking and external SRAM (23LC512)
++# ---------------------------------------------------------------------------
++
++CLK_HZ: Final = 25_175_000
++"""System clock = VGA pixel clock for 640x480 @ 60 Hz (Hz)."""
++
++SCK_DIV: Final = 4
++"""SPI clock divider: SCK = clk / SCK_DIV. Must be a power of two (no divider logic)."""
++
++SRAM_BYTES: Final = 65536
++"""Capacity of the 23LC512 (bytes, 512 kbit)."""
++
++SRAM_MAX_SCK_HZ: Final = 20_000_000
++"""Maximum SCK frequency of the 23LC512 according to its datasheet (Hz)."""
++
++# ---------------------------------------------------------------------------
++# Game parameters (all tunable, explored in step 9)
++# ---------------------------------------------------------------------------
++
++# UNVERIFIED: all values in this block are playability guesses, not measured.
++
++SPEED_Q: Final = 8
++"""Distance travelled per frame in fixed point (8 / 2**FRAC_BITS = half a cell). tunable"""
++
++TURN_STEP: Final = 1
++"""Heading change per frame while a turn button is held (angle LSBs). tunable"""
++
++HOLE_INTERVAL_MIN: Final = 64
++"""Minimum number of newly entered cells between two holes (cells). tunable"""
++
++HOLE_INTERVAL_MASK: Final = 63
++"""LFSR bits added to HOLE_INTERVAL_MIN; mask must be 2**k - 1 (cells). tunable"""
++
++HOLE_LEN: Final = 3
++"""Length of one hole in the trail (cells). tunable"""
++
++HOLE_COLLIDES: Final = False
++"""If True, a head inside a hole still dies on occupied cells. tunable"""
++
++CONNECTIVITY: Final = 8
++"""Trail connectivity: 8 = diagonal steps allowed, 4 = extra orthogonal cell. tunable"""
++
++MARGIN: Final = 16
++"""Minimum distance of a start position from the field border (cells). tunable"""
++
++MIN_START_DIST: Final = 24
++"""Minimum Chebyshev distance between two start positions (cells). tunable"""
++
++# ---------------------------------------------------------------------------
++# Derived quantities (integer arithmetic only)
++# ---------------------------------------------------------------------------
++
++X_INT_BITS: Final = (FIELD_W - 1).bit_length()
++"""Bits needed for an integer cell x coordinate 0..FIELD_W-1."""
++
++Y_INT_BITS: Final = (FIELD_H - 1).bit_length()
++"""Bits needed for an integer cell y coordinate 0..FIELD_H-1."""
++
++PLAYER_ID_BITS: Final = (MAX_PLAYERS - 1).bit_length()
++"""Bits needed for a player index 0..MAX_PLAYERS-1."""
++
++ANGLE_STEPS: Final = 1 << ANGLE_BITS
++"""Number of distinct headings on the full circle."""
++
++FIELD_CELLS: Final = FIELD_W * FIELD_H
++"""Total number of cells in the playfield."""
++
++CELLS_PER_BYTE: Final = 2
++"""Cells packed into one SRAM byte (two nibbles, see memory layout in AGENTS.md)."""
++
++FIELD_BYTES: Final = FIELD_CELLS >> 1
++"""SRAM bytes occupied by the playfield (two cells per byte)."""
++
++LINE_BYTES: Final = FIELD_W >> 1
++"""SRAM bytes per cell row (one display burst)."""
++
++SRAM_ADDR_BITS: Final = (SRAM_BYTES - 1).bit_length()
++"""Width of an SRAM byte address."""
++
++SCK_DIV_LOG2: Final = SCK_DIV.bit_length() - 1
++"""log2(SCK_DIV); SCK_DIV is a power of two."""
++
++SCK_HZ: Final = CLK_HZ >> SCK_DIV_LOG2
++"""Resulting SPI clock frequency (Hz, rounded down)."""
++
++# ---------------------------------------------------------------------------
++# Consistency checks (evaluated at import time)
++# ---------------------------------------------------------------------------
++
++
++def _is_pow2(v: int) -> bool:
++    return v > 0 and (v & (v - 1)) == 0
++
++
++assert FIELD_W * CELL_PX == VGA_H_ACTIVE, "field width must fill the visible line"
++assert FIELD_H * CELL_PX == VGA_V_ACTIVE, "field height must fill the visible frame"
++assert CELLS_PER_BYTE * CELL_BITS == 8, "memory layout assumes one nibble per cell"
++assert FIELD_W % 2 == 0, "two cells per byte require an even field width"
++assert FIELD_BYTES <= SRAM_BYTES, "playfield does not fit into the SRAM"
++assert _is_pow2(SCK_DIV), "SCK_DIV must be a power of two"
++assert SCK_HZ <= SRAM_MAX_SCK_HZ, "SCK exceeds the SRAM limit"
++assert _is_pow2(HOLE_INTERVAL_MASK + 1), "HOLE_INTERVAL_MASK must be 2**k - 1"
++assert CONNECTIVITY in (4, 8), "CONNECTIVITY must be 4 or 8"
++assert 1 <= MAX_PLAYERS <= 4, "cell values 1..4 encode at most four players"
++assert 0 < SPEED_Q < (1 << FRAC_BITS), "speed must stay below one cell per frame"
++assert 0 < TURN_STEP < ANGLE_STEPS, "turn step must be a proper fraction of the circle"
++assert 2 * MARGIN < FIELD_H, "start margin leaves no room for start positions"
+diff --git a/golden/src/achtung/py.typed b/golden/src/achtung/py.typed
+new file mode 100644
+index 0000000..e69de29
+diff --git a/golden/tests/test_cli.py b/golden/tests/test_cli.py
+new file mode 100644
+index 0000000..7c55633
+--- /dev/null
++++ b/golden/tests/test_cli.py
+@@ -0,0 +1,47 @@
++"""Tests for the command line skeleton."""
++
++import subprocess
++import sys
++
++import pytest
++
++from achtung import __version__
++from achtung.cli import main
++
++
++def _run(*args: str) -> subprocess.CompletedProcess[str]:
++    return subprocess.run(
++        [sys.executable, "-m", "achtung", *args],
++        capture_output=True,
++        text=True,
++        check=False,
++    )
++
++
++def test_version_via_module() -> None:
++    result = _run("--version")
++    assert result.returncode == 0
++    assert result.stdout.strip() == f"achtung {__version__}"
++
++
++def test_help_via_module() -> None:
++    result = _run("--help")
++    assert result.returncode == 0
++    assert "usage: achtung" in result.stdout
++
++
++def test_no_arguments_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
++    assert main([]) == 0
++    assert "usage: achtung" in capsys.readouterr().out
++
++
++def test_params_subcommand(capsys: pytest.CaptureFixture[str]) -> None:
++    assert main(["params"]) == 0
++    out = capsys.readouterr().out
++    assert "FIELD_W" in out
++    assert "= 160" in out
++
++
++def test_unknown_option_fails() -> None:
++    result = _run("--does-not-exist")
++    assert result.returncode != 0
+diff --git a/golden/tests/test_import.py b/golden/tests/test_import.py
+new file mode 100644
+index 0000000..cb398b5
+--- /dev/null
++++ b/golden/tests/test_import.py
+@@ -0,0 +1,14 @@
++"""Import smoke tests."""
++
++import importlib
++
++
++def test_package_imports() -> None:
++    pkg = importlib.import_module("achtung")
++    assert isinstance(pkg.__version__, str)
++    assert pkg.__version__.count(".") == 2
++
++
++def test_core_modules_import() -> None:
++    for name in ("achtung.params", "achtung.cli"):
++        importlib.import_module(name)
+diff --git a/golden/tests/test_params.py b/golden/tests/test_params.py
+new file mode 100644
+index 0000000..9dd06d9
+--- /dev/null
++++ b/golden/tests/test_params.py
+@@ -0,0 +1,68 @@
++"""Consistency checks for the central parameter set."""
++
++from achtung import params as p
++
++
++def test_field_fills_vga_frame() -> None:
++    assert p.FIELD_W * p.CELL_PX == 640
++    assert p.FIELD_H * p.CELL_PX == 480
++
++
++def test_derived_bit_widths() -> None:
++    assert p.X_INT_BITS == 8  # 0..159
++    assert p.Y_INT_BITS == 7  # 0..119
++    assert (1 << p.X_INT_BITS) >= p.FIELD_W > (1 << (p.X_INT_BITS - 1))
++    assert (1 << p.Y_INT_BITS) >= p.FIELD_H > (1 << (p.Y_INT_BITS - 1))
++    assert p.ANGLE_STEPS == 1 << p.ANGLE_BITS
++    assert p.PLAYER_ID_BITS == 2
++    assert p.SRAM_ADDR_BITS == 16
++
++
++def test_field_fits_into_sram() -> None:
++    assert p.FIELD_CELLS == 19_200
++    assert p.FIELD_BYTES == 9_600
++    assert p.LINE_BYTES == 80
++    assert p.FIELD_BYTES <= p.SRAM_BYTES
++    # The highest byte address of the field must be representable.
++    last_addr = ((p.FIELD_H - 1) * p.FIELD_W + (p.FIELD_W - 1)) >> 1
++    assert last_addr == p.FIELD_BYTES - 1
++    assert last_addr < (1 << p.SRAM_ADDR_BITS)
++
++
++def test_sck_within_sram_limit() -> None:
++    assert p.SCK_DIV & (p.SCK_DIV - 1) == 0
++    assert p.SCK_HZ * p.SCK_DIV <= p.CLK_HZ
++    assert p.SCK_HZ <= p.SRAM_MAX_SCK_HZ
++
++
++def test_cell_values_fit_nibble() -> None:
++    # Player ids 1..MAX_PLAYERS and reserved 0xF must be encodable in CELL_BITS.
++    assert p.MAX_PLAYERS < 0xF < (1 << p.CELL_BITS)
++
++
++def test_game_parameters_in_range() -> None:
++    assert 0 < p.SPEED_Q < (1 << p.FRAC_BITS)
++    assert 0 < p.TURN_STEP < p.ANGLE_STEPS
++    assert p.HOLE_INTERVAL_MIN > 0
++    assert (p.HOLE_INTERVAL_MASK + 1) & p.HOLE_INTERVAL_MASK == 0
++    assert p.HOLE_LEN > 0
++    assert isinstance(p.HOLE_COLLIDES, bool)
++    assert p.CONNECTIVITY in (4, 8)
++    assert min(p.FIELD_W, p.FIELD_H) > 2 * p.MARGIN
++
++
++def test_start_positions_feasible() -> None:
++    # MAX_PLAYERS points with pairwise distance MIN_START_DIST must fit in the
++    # start area; a simple grid argument per axis is a sufficient condition.
++    span_x = p.FIELD_W - 2 * p.MARGIN
++    span_y = p.FIELD_H - 2 * p.MARGIN
++    per_x = span_x // p.MIN_START_DIST + 1
++    per_y = span_y // p.MIN_START_DIST + 1
++    assert per_x * per_y >= p.MAX_PLAYERS
++
++
++def test_all_parameters_are_integers() -> None:
++    for name in dir(p):
++        if name.isupper():
++            value = getattr(p, name)
++            assert isinstance(value, int), f"{name} must be an int (or bool)"
+diff --git a/golden/tools/.gitkeep b/golden/tools/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/golden/vectors/.gitkeep b/golden/vectors/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+-- 
+2.43.0
+
