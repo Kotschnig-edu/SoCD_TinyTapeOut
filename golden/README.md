@@ -4,6 +4,11 @@ Hardware-nahes Python-Modell des Spiels, Referenz für die spätere Verilog-Impl
 
 ```bash
 cd golden
+
+python -m achtung play --players 2
+
+# Rest is bullshit schwurbler output
+
 pip install -e ".[dev,render,viewer]"   # Python >= 3.11, render = Pillow, viewer = pygame-ce
 python -m pytest -q
 ruff check . && ruff format --check .
